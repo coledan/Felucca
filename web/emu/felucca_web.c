@@ -364,6 +364,7 @@ EXPORT uint8_t *web_nor(void) { return nor; }
 EXPORT uint32_t web_nor_size(void) { return sizeof nor; }
 EXPORT void web_nor_erase(void) { memset(nor, 0xFF, sizeof nor); }
 EXPORT uint32_t web_flash_writes_count(void) { return web_flash_writes; }
+EXPORT uint32_t web_kid_loop(void) { return kid_nhits | (uint32_t)kid_run << 8; }   /* (kid_test.mjs) */
 EXPORT void web_boot(void)
 {
     if (!web_booted)

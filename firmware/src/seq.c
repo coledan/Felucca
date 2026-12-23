@@ -117,6 +117,121 @@ static __attribute__((noinline)) uint32_t kid_zone(uint32_t k)
 static int kid_input(void);
 static void kid_draw(void);
 static void kid_leds(void);
+
+/* KID MODE's loop (all of it in the audio ISR, so a hit lands where it was played). 16 steps (one bar of 1/16s) at
+ * KID_BPM, its own clock: Felucca's sequencer and its patterns are never touched. The first hit starts it, at step 1;
+ * each later hit is kept at the nearest 1/16 (the next step's when played in a step's second half: that step does not
+ * sound it again this time round, it has just sounded) and plays every time round. At most KID_CAP hits, all drums
+ * together: one more lets the oldest go (first in, first out). Each drum is its own lane (bit z of a step). kid.c asks
+ * (kid_req): PLAY stops it and starts it again from step 1 (the hits kept); the clear hold lets every hit go */
+#define KID_STEPS 16u
+#define KID_CAP 32u
+#ifndef KID_BPM
+#define KID_BPM 110u
+#endif
+#define KID_REQ_PLAY 1u
+#define KID_REQ_CLEAR 2u
+static volatile uint8_t kid_req;             /* kid.c -> the ISR: KID_REQ_* */
+static volatile uint8_t kid_run;             /* the loop is going */
+static volatile uint8_t kid_step;            /* its step now, 0..15 (kid.c: the knight dances to it) */
+static volatile uint8_t kid_nhits;           /* hits kept (kid.c: tests) */
+static uint8_t kid_grid[KID_STEPS];          /* bit z: drum z hits at that step */
+static uint8_t kid_fifo[KID_CAP], kid_fh;    /* the hits, oldest first from kid_fh: step << 3 | drum */
+static uint8_t kid_skip, kid_skip_at;        /* drums not to sound at step kid_skip_at this time round */
+static uint8_t kid_ring;                     /* the drums the loop has sounding (let go at the next step) */
+static uint32_t kid_pos;                     /* samples into the step */
+static uint32_t kid_step_len(void) { return (uint32_t)FS * 15u / KID_BPM; }
+
+static void input_on(track_t *t, uint32_t note, uint32_t vel);
+static void input_off(track_t *t, uint32_t note);
+static __attribute__((noinline)) void kid_loop_silence(void)
+{
+    uint32_t z;
+    for (z = 0; z < 8u; z++)
+        if ((kid_ring >> z) & 1u)
+            input_off(&trk[KID_TRK], KID_DRUM_NOTE[z]);
+    kid_ring = 0;
+}
+static __attribute__((noinline)) void kid_loop_fire(uint32_t st)
+{
+    uint32_t z, m = kid_grid[st];
+    kid_loop_silence();
+    if (kid_skip && kid_skip_at == st) {
+        m &= ~(uint32_t)kid_skip;
+        kid_skip = 0;
+    }
+    for (z = 0; z < 8u; z++)
+        if ((m >> z) & 1u) {
+            input_on(&trk[KID_TRK], KID_DRUM_NOTE[z], 100u);
+            kid_ring |= (uint8_t)(1u << z);
+        }
+}
+/* drum z was just played on a key: keep it in the loop (the first hit starts the loop) */
+static __attribute__((noinline)) void kid_loop_hit(uint32_t z)
+{
+    uint32_t st, c, i;
+    if (!kid_run) {                              /* the first hit: the loop starts here, at step 1 (which has */
+        kid_run = 1;                             /* not fired: this hit is its sound) */
+        kid_step = 0;
+        kid_pos = 0;
+        kid_skip = 0;
+        st = 0;
+    } else if (kid_pos < kid_step_len() / 2u)
+        st = kid_step;
+    else {                                       /* the next step's: it sounds now, not again when that step comes */
+        st = (kid_step + 1u) % KID_STEPS;
+        if (kid_skip_at != st)
+            kid_skip = 0;
+        kid_skip_at = (uint8_t)st;
+        kid_skip |= (uint8_t)(1u << z);
+    }
+    if ((kid_grid[st] >> z) & 1u)               /* kept there already */
+        return;
+    if (kid_nhits >= KID_CAP) {                  /* full: the oldest goes */
+        c = kid_fifo[kid_fh];
+        kid_grid[c >> 3] &= (uint8_t)~(1u << (c & 7u));
+        kid_fh = (uint8_t)((kid_fh + 1u) % KID_CAP);
+        kid_nhits--;
+    }
+    i = (kid_fh + kid_nhits) % KID_CAP;
+    kid_fifo[i] = (uint8_t)(st << 3 | z);
+    kid_grid[st] |= (uint8_t)(1u << z);
+    kid_nhits++;
+}
+static void kid_loop_block(uint32_t n)
+{
+    uint32_t r = kid_req, len = kid_step_len();
+    if (r) {
+        kid_req = 0;
+        if (r == KID_REQ_CLEAR) {
+            memset(kid_grid, 0, sizeof kid_grid);
+            kid_nhits = 0;
+            kid_fh = 0;
+            kid_run = 0;
+            kid_skip = 0;
+        } else if (kid_run)
+            kid_run = 0;
+        else if (kid_nhits) {                    /* PLAY: again from step 1 */
+            kid_run = 1;
+            kid_step = 0;
+            kid_pos = 0;
+            kid_loop_fire(0);
+        }
+    }
+    if (!kid_on)
+        kid_run = 0;
+    if (!kid_run) {
+        if (kid_ring)
+            kid_loop_silence();
+        return;
+    }
+    kid_pos += n;
+    while (kid_pos >= len) {
+        kid_pos -= len;
+        kid_step = (uint8_t)((kid_step + 1u) % KID_STEPS);
+        kid_loop_fire(kid_step);
+    }
+}
 /* GLO > SONG (song.grid 3): key k's slot, the white keys A3 B3 C4 D4 (white places 2..5: keys 4 6 7 9 from F) A..D; -1 = a
  * key that plays. A table, not key_place (a loop); the audio ISR's key loop reads SONG_KEYS, the same keys */
 #define SONG_KEYS (1u << 4 | 1u << 6 | 1u << 7 | 1u << 9)
@@ -861,8 +976,10 @@ static void keyboard_block(void)
                 kb_note[k] = z < 8u ? KID_DRUM_NOTE[z] : KB_SILENT;
                 kid_hit |= (uint16_t)(1u << z);
                 kid_last = (uint8_t)(z + 1u);
-                if (kb_note[k] != KB_SILENT)
+                if (kb_note[k] != KB_SILENT) {
                     key_on(k, &trk[KID_TRK]);
+                    kid_loop_hit(z);
+                }
                 continue;
             }
             if (lay) {                            /* a layer's button held (or locked): the key is the layer's */
@@ -1477,6 +1594,8 @@ static void events_block(uint32_t n)
         t->aholdp = t->p[P_AHOLD];
     }
     keyboard_block();
+    if (kid_on || kid_run || kid_ring || kid_req)
+        kid_loop_block(n);
     if (kt_seq != kt_done)
         kt_block();
     while (mi_r != mi_w) {                            /* USB-MIDI (and TRS) in */
