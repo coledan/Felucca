@@ -115,6 +115,7 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #include "ui_menu.c"
 #include "ui_input.c"
 #include "ui_layer.c"              /* the quick layers (FX GLO SCL EDIT REC held; SEQ TOOLS: ui_tools.c) */
+#include "kid.c"                   /* KID MODE: a one-screen drum toy (ui_input, ui_draw, ui_leds, seq.c keys) */
 
 /* --------------------------------------------- storage, update, editor --- */
 #if FELUCCA_FLASH

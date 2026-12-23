@@ -1,0 +1,59 @@
+# Build Felucca (with KID MODE) on GitHub's Linux machines: the JieLi toolchain is Linux x86-64 only, so it runs
+# natively here (no Docker). Every push makes felucca.fwsc, the installable package, as a downloadable artifact
+# (Actions > the run > Artifacts). Then the browser version is built and the kid-mode test runs against it.
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python tools (fonts and icons are rasterised at build time)
+        run: pip install Pillow fonttools
+
+      - name: JieLi toolchain (clang 4.0.1 for pi32v2)
+        run: tools/get_toolchain.sh "$HOME/.jieli"
+
+      - name: JieLi AC79 SDK (three of its files go into the package)
+        run: git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git "$HOME/fw-AC79_AIoT_SDK"
+
+      - name: Build the firmware
+        run: ./build.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: felucca-kid-firmware
+          path: |
+            build/felucca.fwsc
+            build/felucca.bin
+          if-no-files-found: error
+
+      - uses: mymindstorm/setup-emsdk@v14
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build the browser version
+        run: web/emu/build.sh
+
+      - name: Kid-mode test (sounds, lights, pictures, the grown-up exit)
+        run: mkdir -p build/kidtest && node web/emu/kid_test.mjs build/emu/felucca.wasm build/kidtest
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kid-screens
+          path: build/kidtest/*.png
+          if-no-files-found: ignore

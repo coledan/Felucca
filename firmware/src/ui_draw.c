@@ -1613,6 +1613,10 @@ static void ui_draw_page(uint32_t counting);
 static void ui_draw(void)
 {
     static uint8_t counting;
+    if (kid_on) {                                       /* KID MODE (kid.c): its own screen */
+        kid_draw();
+        return;
+    }
     style_apply();
     ui.frame++;
     if (counting != (uint8_t)seq_counting()) {          /* a count-in began or ended: the page drawn again after it */

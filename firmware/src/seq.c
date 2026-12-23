@@ -98,6 +98,25 @@ static __attribute__((noinline)) uint8_t grid_key_note(uint32_t k)
 {
     return key_black(k) && key_place(k) < NLANE ? DRUM_LANE_NOTE[key_place(k)] : KB_SILENT;
 }
+
+/* KID MODE (kid.c): while kid_on, every key plays track KID_TRK. Key k's zone: the white keys go through the 8 drums
+ * in turn and then round again (0..7, 0..7); the black keys by their group (3 2 3 2 1), the silly sounds (8..12). The drums' GM notes on the
+ * DRUM engine's STD kit: KICK, a low TOM, SNARE, CLAP, RIM, HAT CL, HAT OP, CRASH (eng_drum.c DRUM_GM) */
+#define KID_TRK 0u
+#define KID_NZONE 13u
+static uint8_t kid_on;
+static volatile uint16_t kid_hit;            /* bit z: zone z struck (the ISR sets, kid.c takes) */
+static volatile uint8_t kid_last;            /* the zone struck last, + 1 (0: none since kid.c looked) */
+static const uint8_t KID_DRUM_NOTE[8] = {36, 41, 38, 39, 37, 42, 46, 49};
+static __attribute__((noinline)) uint32_t kid_zone(uint32_t k)
+{
+    static const uint8_t BG[11] = {0, 0, 0, 1, 1, 2, 2, 2, 3, 3, 4};
+    uint32_t p = key_place(k);
+    return key_black(k) ? 8u + BG[p % 11u] : p % 8u;
+}
+static int kid_input(void);
+static void kid_draw(void);
+static void kid_leds(void);
 /* GLO > SONG (song.grid 3): key k's slot, the white keys A3 B3 C4 D4 (white places 2..5: keys 4 6 7 9 from F) A..D; -1 = a
  * key that plays. A table, not key_place (a loop); the audio ISR's key loop reads SONG_KEYS, the same keys */
 #define SONG_KEYS (1u << 4 | 1u << 6 | 1u << 7 | 1u << 9)
@@ -834,6 +853,16 @@ static void keyboard_block(void)
             kb_trk[k] = song.sel;
             if (kb_asleep) {                      /* (SCREEN OFF: the wake press is swallowed) */
                 kb_note[k] = KB_SILENT;
+                continue;
+            }
+            if (kid_on) {                         /* KID MODE: the key's zone, on KID_TRK, no layers */
+                uint32_t z = kid_zone(k);
+                kb_trk[k] = KID_TRK;
+                kb_note[k] = z < 8u ? KID_DRUM_NOTE[z] : KB_SILENT;
+                kid_hit |= (uint16_t)(1u << z);
+                kid_last = (uint8_t)(z + 1u);
+                if (kb_note[k] != KB_SILENT)
+                    key_on(k, &trk[KID_TRK]);
                 continue;
             }
             if (lay) {                            /* a layer's button held (or locked): the key is the layer's */
