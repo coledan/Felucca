@@ -1,6 +1,7 @@
 # Build Felucca (with KID MODE) on GitHub's Linux machines: the JieLi toolchain is Linux x86-64 only, so it runs
 # natively here (no Docker). Every push makes felucca.fwsc, the installable package, as a downloadable artifact
-# (Actions > the run > Artifacts). Then the browser version is built and the kid-mode test runs against it.
+# (Actions > the run > Artifacts). Then the browser version is built and the kid-mode test runs against it, and (on
+# kid-mode) the installer site goes to the gh-pages branch: Settings > Pages > Deploy from a branch > gh-pages.
 name: build
 
 on:
@@ -10,6 +11,8 @@ on:
 jobs:
   firmware:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write             # (the gh-pages branch: the installer site)
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,3 +60,18 @@ jobs:
           name: kid-screens
           path: build/kidtest/*.png
           if-no-files-found: ignore
+
+      - name: The installer site (the kid-mode branch only) -> the gh-pages branch (GitHub Pages)
+        if: github.ref == 'refs/heads/kid-mode'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 web/make_site.py build/felucca.fwsc "1.8.6-kid" _site
+          cp web/kid_site_index.html _site/index.html
+          mkdir -p _site/try && cp -r build/emu/. _site/try/
+          touch _site/.nojekyll
+          cd _site
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -qm "site: $GITHUB_SHA"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
