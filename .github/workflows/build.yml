@@ -46,7 +46,7 @@ jobs:
           node-version: "20"
 
       - name: Build the browser version
-        run: web/emu/build.sh
+        run: sh web/emu/build.sh
 
       - name: Kid-mode test (sounds, lights, pictures, the grown-up exit)
         run: mkdir -p build/kidtest && node web/emu/kid_test.mjs build/emu/felucca.wasm build/kidtest
