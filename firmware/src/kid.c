@@ -5,7 +5,8 @@
  * does not keep a history. So no words and no map: the knight stands in the middle of a dark screen, nothing around
  * it. While nothing plays it idles (a slow breath, as the sprites of old games do); while the loop plays it dances to
  * it. A hit flashes that drum's picture on its colour (KID_FLASH_MS), then the knight does that drum's move with its
- * eyes in the drum's colour (KID_MOVE_MS), then it goes back to dancing. The newest hit wins, but each flash stays at
+ * eyes in the drum's colour (KID_MOVE_MS), then it goes back to dancing. While the loop plays, each of its drums
+ * as it comes round makes the knight do that drum's move (KID_BEAT_MS), so it dances the beat it was given. The newest hit wins, but each flash stays at
  * least KID_MIN_MS (no strobe while a child mashes).
  *
  * Keys: the 16 white keys go through the 8 drums in turn, then round again from the 9th (kick, low tom, snare, clap,
@@ -28,18 +29,22 @@
 #endif
 #define KID_HOLD_MS 3000u
 #define KID_LIT_MS 140u          /* a zone's keys stay lit */
-#define KID_MIN_MS 100u          /* a picture stays at least this long (the newest hit waits, then wins) */
-#define KID_POP_MS 60u           /* the flash's pop: drawn larger, then settled */
-#define KID_FLASH_MS 120u        /* a hit: its drum's picture this long, */
-#define KID_MOVE_MS 350u         /* then the knight's move this long */
+#define KID_MIN_MS 250u          /* a picture stays at least this long (the newest hit waits, then wins) */
+#define KID_POP_MS 90u           /* the flash's pop: drawn larger, then settled */
+#define KID_FLASH_MS 320u        /* a hit: its drum's picture this long, */
+#define KID_MOVE_MS 450u         /* then the knight's move this long */
 #define KID_IDLE_MS 700u         /* the idle breath's frames */
 #define KID_CLEAR_MS 1500u       /* EDIT held this long: the loop is cleared */
+#define KID_BEAT_MS 190u         /* the loop's drums: the knight does a drum's move this long as it comes round */
 #define KID_SILLY_ON 0u          /* stage 2: the silly sounds play and show */
 
 static uint8_t kid_booted;
 static int8_t kid_cur = -1, kid_pend = -1;      /* the hit shown (-1: none, the knight dances), the newest waiting */
 static uint32_t kid_cur_t;
 static uint32_t kid_scene_key = 0xFFFFFFFFu;    /* what is on the screen (kid_paint) */
+static int8_t kid_lp = -1;                      /* the loop's drum the knight plays now (-1: none), since kid_lp_t */
+static uint32_t kid_lp_t;
+static uint8_t kid_lp_seen;                     /* seq.c kid_fired_n as last seen */
 static uint32_t kid_lit_ms[KID_NZONE];
 static uint32_t kid_hold_t, kid_clear_t;
 
@@ -145,6 +150,8 @@ static uint32_t kid_scene_now(uint32_t now)
     if (kid_cur >= 0 && age < (int32_t)(KID_FLASH_MS + KID_MOVE_MS))
         return (uint32_t)(kid_cur + 1) << 8 | (KID_KN_KICK + (uint32_t)kid_cur);
     kid_cur = -1;
+    if (kid_run && kid_lp >= 0 && (int32_t)(now - kid_lp_t) < (int32_t)KID_BEAT_MS)   /* the loop's drum: its move */
+        return (uint32_t)(kid_lp + 1) << 8 | (KID_KN_KICK + (uint32_t)kid_lp);
     if (kid_run) {                                   /* the dance, by the loop's 1/8s: down, up, foot tap, up */
         static const uint8_t D[4] = {KID_KN_DANCE_B, KID_KN_DANCE_A, KID_KN_DANCE_C, KID_KN_DANCE_A};
         return D[(kid_step >> 1) & 3u];
@@ -198,6 +205,16 @@ static void kid_draw(void)
         kid_last = 0;
         if (last - 1u < 8u || KID_SILLY_ON)
             kid_pend = (int8_t)(last - 1u);
+    }
+    if (kid_fired_n != kid_lp_seen) {                    /* the loop sounded drums: the knight plays the first */
+        uint32_t m = kid_fired, z;
+        kid_lp_seen = kid_fired_n;
+        for (z = 0; z < 8u && !((m >> z) & 1u); z++)
+            ;
+        if (z < 8u) {
+            kid_lp = (int8_t)z;
+            kid_lp_t = now;
+        }
     }
     if (kid_pend >= 0 && (kid_cur < 0 || age >= (int32_t)KID_MIN_MS)) {
         kid_cur = kid_pend;

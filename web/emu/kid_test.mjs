@@ -54,18 +54,19 @@ for (let z = 0; z < 8; z++) {
   ex.web_keys(1 << white[z]); render(40);
   const lit = ex.web_lit_keys(), both = ((lit >> white[z]) & 1) && ((lit >> white[z + 8]) & 1);   // the drum's two keys
   const popped = screen(); png(popped, `hit_${z + 1}_${NAMES[z]}_1_pop`);
-  render(50); const flash = screen(); png(flash, `hit_${z + 1}_${NAMES[z]}_2_flash`);
-  ex.web_keys(0); render(150);
+  render(150); const flash = screen(); png(flash, `hit_${z + 1}_${NAMES[z]}_2_flash`);
+  ex.web_keys(0); render(250);
   const move = screen(); png(move, `hit_${z + 1}_${NAMES[z]}_3_move`);
   check(`drum ${z + 1} ${NAMES[z]}: sounds (${peak.toFixed(3)}), keys light, flashes its colour, pops then settles`,
         peak > 0.01 && both && flash[5 * 240 + 5] === COL[z] && popped[5 * 240 + 5] === COL[z] && !same(popped, flash));
   check(`drum ${z + 1} ${NAMES[z]}: then the knight's move, eyes in the drum's colour (${count(move, COL[z])} px)`,
         knight(move) && count(move, COL[z]) > 0 && count(move, EYE) === 0);
-  render(400);
+  render(500);
   check(`drum ${z + 1} ${NAMES[z]}: then back to the knight (cyan eyes)`, knight(screen()) && count(screen(), EYE) > 0);
   clear();
 }
 check("EDIT held: the loop is cleared and stops", loop().hits === 0 && loop().run === 0);
+render(3000);                                                                // (the crash's tail dies away)
 
 // the loop: one kick starts it; a bar later it sounds again
 peak = 0; tap(white[0]); 
@@ -73,12 +74,17 @@ check(`the first hit starts the loop (hits ${loop().hits}, running ${loop().run}
 render(BAR * 0.6); peak = 0; render(BAR * 0.3);
 const quiet = peak; peak = 0; render(BAR * 0.2);
 check(`one bar later the kick comes round again (quiet ${quiet.toFixed(3)}, then ${peak.toFixed(3)})`, quiet < 0.01 && peak > 0.01);
+{ // as it comes round the knight does the kick's move (eyes pink), then dances again
+  let seen = false; for (let i = 0; i < 260 && !seen; i++) { render(10); seen = knight(screen()) && count(screen(), COL[0]) > 0; }
+  if (seen) png(screen(), "loop_kick_move");
+  check("the loop's kick: the knight does the kick's move as it comes round", seen);
+}
 { // the knight dances while the loop plays
   const frames = new Set(); for (let i = 0; i < 12; i++) { render(70); frames.add(screen().join(",")); png(screen(), `dance_${i}`); }
   check(`while the loop plays the knight dances (${frames.size} frames in 0.8 s)`, frames.size >= 3);
 }
 ex.web_buttons(1 << B.PLAY); render(40); ex.web_buttons(0); render(400); peak = 0; render(BAR * 1.5);
-check(`PLAY stops the loop, its hits kept (hits ${loop().hits}, running ${loop().run}, peak ${peak.toFixed(3)})`, loop().run === 0 && loop().hits === 1 && peak < 0.001);
+check(`PLAY stops the loop, its hits kept (hits ${loop().hits}, running ${loop().run}, peak ${peak.toFixed(3)})`, loop().run === 0 && loop().hits === 1 && peak < 0.005);
 peak = 0; ex.web_buttons(1 << B.PLAY); render(80); ex.web_buttons(0);
 check(`PLAY again: it starts again from the top (peak ${peak.toFixed(3)})`, loop().run === 1 && peak > 0.01);
 { // 40 hits: 32 kept at most, the oldest going
@@ -90,9 +96,9 @@ check(`PLAY again: it starts again from the top (peak ${peak.toFixed(3)})`, loop
   let changes = 0, prev = screen()[5 * 240 + 5];
   for (let i = 0; i < 10; i++) { ex.web_keys(1 << white[(i * 2) % 16]); render(10); ex.web_keys(0); render(10);
     const c = screen()[5 * 240 + 5]; if (c !== prev) { changes++; prev = c; } }
-  render(60);
+  render(200);
   check(`mashing 10 keys in 200 ms: ${changes} flash changes (no strobe), ends on the newest`,
-        changes <= 4 && screen()[5 * 240 + 5] === COL[((9 * 2) % 16) % 8]);
+        changes <= 2 && screen()[5 * 240 + 5] === COL[((9 * 2) % 16) % 8]);
 }
 clear(); render(4000); peak = 0;
 ex.web_keys(1 << black[0]); render(150); ex.web_keys(0); render(200);

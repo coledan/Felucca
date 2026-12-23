@@ -138,6 +138,7 @@ static volatile uint8_t kid_nhits;           /* hits kept (kid.c: tests) */
 static uint8_t kid_grid[KID_STEPS];          /* bit z: drum z hits at that step */
 static uint8_t kid_fifo[KID_CAP], kid_fh;    /* the hits, oldest first from kid_fh: step << 3 | drum */
 static uint8_t kid_skip, kid_skip_at;        /* drums not to sound at step kid_skip_at this time round */
+static volatile uint8_t kid_fired, kid_fired_n; /* the drums the loop sounded last, and a count of such steps (kid.c) */
 static uint8_t kid_ring;                     /* the drums the loop has sounding (let go at the next step) */
 static uint32_t kid_pos;                     /* samples into the step */
 static uint32_t kid_step_len(void) { return (uint32_t)FS * 15u / KID_BPM; }
@@ -159,6 +160,10 @@ static __attribute__((noinline)) void kid_loop_fire(uint32_t st)
     if (kid_skip && kid_skip_at == st) {
         m &= ~(uint32_t)kid_skip;
         kid_skip = 0;
+    }
+    if (m) {
+        kid_fired = (uint8_t)m;
+        kid_fired_n++;
     }
     for (z = 0; z < 8u; z++)
         if ((m >> z) & 1u) {

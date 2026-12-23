@@ -88,8 +88,8 @@ def knight(dy=0, tilt=0, lleg=0, rleg=0, crouch=0, sword='rest', shield='rest', 
 POSES = {
     'dance_a':  dict(),
     'idle_b':   dict(dy=1),                                           # idle: a slow breath
-    'dance_b':  dict(dy=1, tilt=1, lleg=0),
-    'dance_c':  dict(dy=0, rleg=2),
+    'dance_b':  dict(dy=1, crouch=1, tilt=1),                          # down on the beat
+    'dance_c':  dict(dy=0, rleg=3, tilt=-1),                           # foot up, head back
     'kick':     dict(dy=1, crouch=1, fx='dust'),                       # stomp
     'lowtom':   dict(crouch=3),                                       # deep crouch
     'snare':    dict(tilt=2, dy=1),                                   # head bob
